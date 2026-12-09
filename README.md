@@ -4,7 +4,7 @@
 
 <h1 align="center">Flandora 微信适配器</h1>
 
-<p align="center">MaiBot 微信个人号适配器插件，支持 Flandora 客户端</p>
+<p align="center">MaiBot 微信个人号适配器插件，配合 Flandora 客户端使用</p>
 
 <p align="center">
   <a href="https://github.com/OMSociety/MaiBot-Flandora-Adapter/releases"><img src="https://img.shields.io/github/v/tag/OMSociety/MaiBot-Flandora-Adapter?label=version&color=07C160" alt="Version"></a>
