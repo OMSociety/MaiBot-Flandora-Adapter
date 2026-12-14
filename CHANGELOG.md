@@ -10,6 +10,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-15
+
+### 变更
+
+- 最低支持版本提升至 Flandora 1.3.0、MaiBot 1.4.11 和插件 SDK 2.24.0。连接时新增发送器状态检查。桥接器版本过低或无法核实时只告警，不阻断收发。
+- 发送回执新增 `metadata.partial`，标明消息中有降级、跳过或未获确认的段。发送结果不明时提示先核对微信会话，避免重复发送。
+
+### Changed
+
+- Raised the minimum supported versions to Flandora 1.3.0, MaiBot 1.4.11 and plugin SDK 2.24.0. The adapter now checks sender readiness on connection. An older or unverifiable bridge version triggers a warning without blocking messages.
+- Send receipts now include `metadata.partial` to flag degraded, skipped or unconfirmed segments. When the outcome is unclear, the adapter prompts you to check the WeChat conversation before retrying to avoid duplicates.
+
 ## [1.2.0] - 2026-11-24
 
 ### 新增
@@ -48,4 +60,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 入站文件仍只上报 `[文件] 文件名` 占位文本：微信文件本体在 CDN 上，Flandora 拿不到，
   见 [docs/wip.md](docs/wip.md)。
-

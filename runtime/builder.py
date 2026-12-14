@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, List, Optional
 
 from ..config import FlandoraPluginSettings
-from ..constants import FLANDORA_GATEWAY_NAME, FLANDORA_PLATFORM, FLANDORA_SCOPE
+from ..constants import (
+    FLANDORA_GATEWAY_NAME,
+    FLANDORA_PLATFORM,
+    FLANDORA_SCOPE,
+    MIN_FLANDORA_VERSION,
+)
 from ..debug import FlandoraDebugLogger
 from ..runtime_state import FlandoraRuntimeState
 from ..services import FlandoraActionService, FlandoraQueryService
@@ -72,28 +78,43 @@ class FlandoraRuntime:
         await self._warn_if_flandora_degraded()
 
     async def _warn_if_flandora_degraded(self) -> None:
-        """连接可用但 Flandora 侧没准备好时，给出能直接定位的提示。
+        """连接时只读一次桥接状态；版本和收发通道不决定宿主路由是否可用。"""
 
-        收件侧要不要口令文件由 Flandora 自己决定（缺钥时它会每 10 秒重试），桥接侧能做的
-        只是如实提示并保持连接：发件方向通常是好的，收件方向要等它自己恢复。
-        """
-
+        minimum = ".".join(map(str, MIN_FLANDORA_VERSION))
         try:
             status = await self.query_service.get_status()
         except FlandoraActionError as exc:
-            self.logger.warning(f"连接已建立但读取 Flandora 状态失败：{exc}")
+            self.logger.warning(
+                f"无法核实 Flandora 版本和收发状态：{exc}。"
+                f"请确认使用 {minimum} 或更高版本，保持连接。"
+            )
             return
 
-        if not status.get("online"):
+        version = status.get("app_version")
+        if (
+            status.get("app_name") != "flandora"
+            or not isinstance(version, str)
+            or not re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", version)
+        ):
             self.logger.warning(
-                "Flandora 报告桥接未就绪（online=false）：消息可能收发不畅，"
-                "插件保持连接并等待其恢复"
+                f"无法核实 Flandora 版本，请确认使用 {minimum} 或更高版本，连接保持。"
             )
-        if not status.get("receiver_ready"):
+        elif tuple(map(int, version.split("."))) < MIN_FLANDORA_VERSION:
             self.logger.warning(
-                "Flandora 的本地库收件源尚未就绪（receiver_ready=false）："
-                "当前收不到微信消息，需要在 Flandora 控制台完成取钥后才会自动恢复"
+                f"Flandora {version} 低于最低支持版本 {minimum}，请升级桥接器，连接保持。"
             )
+        else:
+            self.logger.info(f"桥接器版本：Flandora {version}")
+
+        for key, label in (
+            ("online", "桥接在线状态"),
+            ("receiver_ready", "收件源"),
+            ("sender_ready", "发送器"),
+        ):
+            if status.get(key) is False:
+                self.logger.warning(f"Flandora {label}未就绪（{key}=false），请检查桥接器面板。")
+            elif status.get(key) is not True:
+                self.logger.warning(f"无法核实 Flandora {label}（{key}），请检查桥接器面板。")
 
     async def handle_disconnected(self, reason: str = "") -> None:
         """连接断开后上报离线。"""

@@ -17,18 +17,14 @@ class _Recorder:
         self.infos.append(message)
 
 
-def test_disabled_logger_stays_silent():
+def test_raw_event_respects_debug_switch():
     recorder = _Recorder()
-
-    debug_mod.FlandoraDebugLogger(recorder).raw_event({"a": 1})
-
-    assert recorder.infos == []
-
-
-def test_enabled_logger_writes_payload():
-    recorder = _Recorder()
-
-    debug_mod.FlandoraDebugLogger(recorder, enabled=True).raw_event({"text": "你好"})
+    logger = debug_mod.FlandoraDebugLogger(recorder)
+    logger.raw_event({"text": "默认不记录"})
+    logger.set_enabled(True)
+    logger.raw_event({"text": "你好"})
+    logger.set_enabled(False)
+    logger.raw_event({"text": "关闭后不记录"})
 
     assert recorder.infos == ['[Flandora] 原始事件 {"text": "你好"}']
 
@@ -46,16 +42,15 @@ def test_long_payload_is_truncated():
 def test_non_serializable_payload_falls_back_to_repr():
     recorder = _Recorder()
 
-    debug_mod.FlandoraDebugLogger(recorder, enabled=True).raw_event({"bad": {1, 2}})
+    payload = {"bad": {1, 2}}
+    debug_mod.FlandoraDebugLogger(recorder, enabled=True).raw_event(payload)
+    assert repr(payload) in recorder.infos[0]
 
-    assert "Flandora" in recorder.infos[0]
 
-
-def test_set_enabled_toggles():
+def test_inline_payload_is_folded_before_truncation():
     recorder = _Recorder()
-    logger = debug_mod.FlandoraDebugLogger(recorder)
-    logger.set_enabled(True)
-
-    logger.raw_event({"a": 1})
-
-    assert len(recorder.infos) == 1
+    logger = debug_mod.FlandoraDebugLogger(recorder, enabled=True)
+    logger.raw_event({"message": [{"type": "image", "data": {"file": "base64://" + "C" * 4096}}]})
+    (message,) = recorder.infos
+    assert "C" * 100 not in message
+    assert "base64://<4096 字符已省略>" in message

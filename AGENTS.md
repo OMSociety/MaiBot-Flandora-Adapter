@@ -9,8 +9,9 @@ MaiBot 的消息网关插件：以正向 WebSocket 客户端身份连 Flandora�
 
 ## 版本与兼容
 
-- 兼容下限是 MaiBot 1.3.19 + `maibot-plugin-sdk` 2.19.0，`_manifest.json` 的
-  `host_application` / `sdk` 已锁住；低于此版本不支持，也不写兼容分支。
+- 支持 MaiBot 1.4.11–1.4.99 和 `maibot-plugin-sdk` 2.24.0–2.24.99，以 `_manifest.json`
+  的 `host_application` / `sdk` 为准；不写旧版兼容分支。
+- Flandora 最低支持 1.3.0。连接时复用 `get_status`，版本过低或无法核实只告警，不阻断收发。
 - 用到更新 SDK 的特性时同步抬 `sdk.min_version`，不要只改代码不改 manifest。
 
 ## 验收命令
@@ -60,8 +61,8 @@ plugin.py                                → 以上全部
   新增能力调用时，同步在 manifest 里声明并在 `tests/` 里覆盖到。
 - `@MessageGateway` 的 `route_type` 只接受 `send`、`receive`、`duplex`。
 - 出站 handler 返回 `{"success": bool, "external_message_id": str | None, "error": str, "metadata": {...}}`；
-  成功时 `external_message_id` 取 Flandora 响应里的 `data.message_id`，
-  需要回填消息号时附 `adapter_callbacks` 里的 `message_id_echo`。
+  至少一段获确认才回填 `data.message_id`，部分成功保留 `metadata.partial` 和逐段原因。
+  `retcode=1500` 不能判定消息一定没发出；结果不明不回填、不自动重发。
 - 入站 `message_dict` 的必需字段是 `message_id`、`platform`、`message_info`、`raw_message`。
 - 宿主 1.3.16+ 下发的 `file` 段带 http 签名地址，Flandora 只收本地路径。落盘统一在
   `plugin.py` 的 handler 里由 `services/file_transfer.py` 完成，再走同步的
@@ -74,7 +75,7 @@ plugin.py                                → 以上全部
 - 配置页 `config_widgets` 只声明 `connection`（status）与 `reconnect`（action）两个控件，
   回调必须是 `async`；`get_config_widget_state` 要为每个声明 ID 返回状态，未知 action 抛
   `ValueError`。重连是静默重建连接，不写配置文件。
-- `on_unload(for_reload: bool = False)`：宿主 1.3.19 用签名检测并只在重载时传 True；True
+- `on_unload(for_reload: bool = False)`：宿主只在重载时传 True；True
   时静默断开（不置离线、不记 error），并在卸载前取消挂起的延迟清理任务。
 - 跨机部署时入站媒体的 `file` 只是 http `url` 的旁证：取件在 `runtime/router.py` 里异步交给
   `services/media_fetch.py` 完成，把段改指向临时副本后再进同步的 `build_message_dict`；
@@ -109,11 +110,9 @@ plugin.py                                → 以上全部
   改任一侧都要同步 `tests/` 与 `docs/segments.md` 的两张段表。
 - 未知段类型转成占位文本并记 warning，整条消息照常送达。
 - 出站目标必须是 Flandora 分配过的整数 ID，非整数在本地拦下并给出原因。
-- 「被提及」有三个来源：段里的 `at` 指向自己、事件上的 `is_mentioned`、事件上的 `reply_to_self`。
-  前两者抬 `is_at`；`reply_to_self` 在 `quote_wakes` 开启时也抬 `is_at`（按被 @ 处理，
-  宿主的 `inevitable_at_reply` 会因此拉满回复概率），关闭时只抬 `is_mentioned`。
-  三者都写进 `additional_config` 供宿主与下游判断；`reply_to_self` 始终是事件里的真实值，
-  不与「按 @ 处理」混写。
+- `at` 指向自己或事件带 `is_mentioned` 时，同时置位 `is_at` 和 `is_mentioned`。
+  引用自己发出的消息仅在开启 `quote_wakes` 时按被 @ 处理；`additional_config.reply_to_self`
+  始终保留事件真实值，不随唤醒设置变化。
 
 ## 测试
 
@@ -129,7 +128,7 @@ plugin.py                                → 以上全部
 ## 联调
 
 装进宿主时整体同步到宿主插件目录，保留该目录里宿主生成的 `config.toml`
-（其中是运行期配置）。宿主 1.3.19 会监视插件目录，文件变更后自动重启插件进程组：
+（其中是运行期配置）。宿主监视插件目录时，文件变更后会自动重启插件进程组：
 日志里会出现一次 `prepare_shutdown` / `shutdown` 和适配器的断开、停止记录，这是进程关停，
 不是重载失败。验证 `for_reload` 的静默分支要在麦麦面板点「重载插件」，而不是靠保存文件。
 

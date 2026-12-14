@@ -38,6 +38,16 @@ from .services import (
 from .transport import FlandoraActionError
 
 
+def _unconfirmed_send(action: str, reason: str, retcode: int = -1) -> Dict[str, Any]:
+    """桥接可能已经点击发送，不能把没有确认当成可以安全重试。"""
+
+    return {
+        "success": False,
+        "error": f"{reason}。发送结果未确认，请先核对微信会话，避免重复发送。",
+        "metadata": {"action": action, "retcode": retcode},
+    }
+
+
 class FlandoraAdapterPlugin(MaiBotPlugin):
     """Flandora 微信适配器。"""
 
@@ -184,25 +194,24 @@ class FlandoraAdapterPlugin(MaiBotPlugin):
         except FlandoraActionError as exc:
             # 超时或连接中断时 Flandora 可能仍在读文件，延后清理，避免删掉正在发送的附件。
             self._defer_staged_cleanup(staged.files)
-            return {
-                "success": False,
-                "error": str(exc),
-                "metadata": {"action": request.action, "retcode": exc.retcode},
-            }
+            return _unconfirmed_send(request.action, str(exc), exc.retcode)
         except asyncio.CancelledError:
             remove_staged(staged.files)
             raise
         except Exception as exc:  # 连接层意外异常：如实回报，不吞掉
             self.ctx.logger.warning(f"发送消息时发生未预期的错误：{exc}")
             self._defer_staged_cleanup(staged.files)
-            return {"success": False, "error": str(exc), "metadata": {"action": request.action}}
+            return _unconfirmed_send(request.action, str(exc))
 
         remove_staged(staged.files)
 
         if not is_action_response_ok(response):
             error = action_response_error(response)
             retcode = action_response_retcode(response)
-            self.ctx.logger.warning(f"Flandora 拒绝发送：{error}（retcode={retcode}）")
+            self.ctx.logger.warning(f"Flandora 发送失败或未获确认：{error}（retcode={retcode}）")
+            # 1500 同时涵盖失败和未获确认，不能靠错误文案猜测微信是否已发送。
+            if retcode in (-1, 1500):
+                return _unconfirmed_send(request.action, error, retcode)
             return {
                 "success": False,
                 "error": error,
@@ -211,21 +220,21 @@ class FlandoraAdapterPlugin(MaiBotPlugin):
 
         data = response.get("data")
         data = data if isinstance(data, dict) else {}
-        external_message_id = str(data.get("message_id") or "").strip()
+        message_id = data.get("message_id")
+        if type(message_id) is not int or message_id <= 0:
+            return _unconfirmed_send(request.action, "Flandora 未返回有效消息号")
+        external_message_id = str(message_id)
 
         failed_segments = data.get("failed_segments") or 0
         failed_details = data.get("failed_details") or []
         if failed_segments:
             self.ctx.logger.warning(
-                f"部分消息段未发出：{failed_segments} 段，原因：{failed_details}"
+                f"部分消息段失败、未获确认或被跳过：{failed_segments} 段，原因：{failed_details}。"
+                "请先核对微信会话，避免整条重发。"
             )
 
         adapter_callbacks: List[Dict[str, Any]] = []
-        if (
-            internal_message_id
-            and external_message_id
-            and internal_message_id != external_message_id
-        ):
+        if internal_message_id and internal_message_id != external_message_id:
             adapter_callbacks.append(
                 {
                     "name": "message_id_echo",
@@ -241,10 +250,11 @@ class FlandoraAdapterPlugin(MaiBotPlugin):
 
         return {
             "success": True,
-            "external_message_id": external_message_id or None,
+            "external_message_id": external_message_id,
             "metadata": {
                 "action": request.action,
                 "actions": [request.action],
+                "partial": bool(failed_segments or request.dropped),
                 "dropped_segments": request.dropped,
                 "failed_segments": failed_segments,
                 "failed_details": failed_details,

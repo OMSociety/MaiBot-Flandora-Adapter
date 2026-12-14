@@ -5,6 +5,7 @@ from __future__ import annotations
 FLANDORA_GATEWAY_NAME = "flandora_gateway"
 FLANDORA_PLATFORM = "wechat"
 FLANDORA_PROTOCOL = "flandora"
+MIN_FLANDORA_VERSION = (1, 3, 0)
 
 # 会话作用域：本插件只对接一个 Flandora 实例，固定取值可让会话 ID 跨重启保持稳定。
 FLANDORA_SCOPE = "flandora"

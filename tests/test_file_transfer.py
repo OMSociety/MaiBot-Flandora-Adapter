@@ -10,7 +10,6 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 from conftest import NullLogger, load
@@ -39,15 +38,13 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, _PAYLOAD)
         elif path == "/empty":
             self._send(200, b"")
-        elif path == "/missing":
-            self.send_error(404)
         elif path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/report.pdf")
             self.end_headers()
         elif path == "/slow":
             time.sleep(0.5)
-            self._send(200, b"slow")
+            self.close_connection = True
         elif path == "/large-header":
             self.send_response(200)
             self.send_header("Content-Length", str(10 * 1024 * 1024))
@@ -65,8 +62,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
 
-@pytest.fixture()
-def http_base() -> str:
+@pytest.fixture(scope="module")
+def http_base():
     """起一个本地 HTTP 服务，返回基地址。"""
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
@@ -80,8 +77,8 @@ def http_base() -> str:
         thread.join(timeout=5)
 
 
-def _message(url: str, *, name: str = "报告.pdf", size: int | None = None) -> dict:
-    data: dict[str, object] = {"url": url, "name": name}
+def _message(url: str, *, size: int | None = None) -> dict:
+    data: dict[str, object] = {"url": url, "name": "报告.pdf"}
     if size is not None:
         data["size"] = str(size)
     return {"raw_message": [{"type": "file", "data": data}]}
@@ -91,12 +88,15 @@ def _stage(message: dict, **kwargs):
     return asyncio.run(transfer.stage_outbound_files(message, logger=NullLogger(), **kwargs))
 
 
-def _temp_dirs() -> list[Path]:
-    return list(Path(tempfile.gettempdir()).glob("flandora-outbound-*"))
+@pytest.fixture(autouse=True)
+def staging_root(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    yield
+    assert not list(tmp_path.iterdir())
 
 
-def test_downloads_http_file_and_rewrites_component(http_base: str):
-    """成功的下载应保留原文件名，并把段里的 url 换成本地路径。"""
+def test_downloads_http_file_and_rewrites_component(http_base: str, tmp_path):
+    """未声明大小时按下载结果判断，保留文件名并把 url 换成本地路径。"""
 
     message = _message(f"{http_base}/report.pdf")
 
@@ -105,6 +105,7 @@ def test_downloads_http_file_and_rewrites_component(http_base: str):
     assert staged.failures == []
     assert len(staged.files) == 1
     local = staged.files[0].path
+    assert local.resolve().is_relative_to(tmp_path.resolve())
     assert local.read_bytes() == _PAYLOAD
     assert local.name == "报告.pdf"
 
@@ -113,8 +114,6 @@ def test_downloads_http_file_and_rewrites_component(http_base: str):
     assert component["data"]["name"] == "报告.pdf"
 
     transfer.remove_staged(staged.files)
-    assert not local.exists()
-    assert not staged.files[0].directory.exists()
 
 
 def test_declared_size_over_limit_is_dropped_before_download(http_base: str):
@@ -129,85 +128,27 @@ def test_declared_size_over_limit_is_dropped_before_download(http_base: str):
     assert message["raw_message"] == []
 
 
-def test_content_length_over_limit_is_dropped(http_base: str):
-    """响应头声明的大小超过上限时，读完头就中止。"""
+@pytest.mark.parametrize(
+    "path, options, reason",
+    [
+        ("large-header", {"max_bytes": 1024}, "超过"),
+        ("large-body", {"max_bytes": 1024}, "下载已中止"),
+        ("missing", {}, "HTTP 404"),
+        ("redirect", {}, "重定向"),
+        ("slow", {"timeout": 0.1}, "下载超时"),
+        ("empty", {}, "为空"),
+    ],
+)
+def test_download_failure_drops_only_the_file(http_base, path, options, reason):
+    message = _message(f"{http_base}/{path}")
+    text = {"type": "text", "data": "保留正文"}
+    message["raw_message"].append(text)
 
-    message = _message(f"{http_base}/large-header")
-
-    staged = _stage(message, max_bytes=1024)
-
-    assert staged.files == []
-    assert any("超过" in failure for failure in staged.failures)
-
-
-def test_streaming_body_over_limit_is_aborted(http_base: str):
-    """没有 Content-Length 时按实际读取量中止。"""
-
-    message = _message(f"{http_base}/large-body")
-
-    staged = _stage(message, max_bytes=1024)
-
-    assert staged.files == []
-    assert any("超过" in failure for failure in staged.failures)
-
-
-def test_http_error_is_reported(http_base: str):
-    """404 应回报 HTTP 状态码。"""
-
-    message = _message(f"{http_base}/missing")
-
-    staged = _stage(message)
+    staged = _stage(message, **options)
 
     assert staged.files == []
-    assert any("HTTP 404" in failure for failure in staged.failures)
-    assert message["raw_message"] == []
-
-
-def test_redirect_is_rejected(http_base: str):
-    """签名地址不应跳转，重定向一律拒绝。"""
-
-    message = _message(f"{http_base}/redirect")
-
-    staged = _stage(message)
-
-    assert staged.files == []
-    assert any("重定向" in failure for failure in staged.failures)
-
-
-def test_timeout_is_reported_and_temp_dir_cleaned(http_base: str):
-    """整体超时后回报原因，线程停下的临时目录也要清掉。"""
-
-    message = _message(f"{http_base}/slow")
-
-    staged = _stage(message, timeout=0.1)
-
-    assert staged.files == []
-    assert any("下载超时" in failure for failure in staged.failures)
-
-    time.sleep(0.3)  # 给下载线程留出响应取消信号的时间
-    assert _temp_dirs() == []
-
-
-def test_empty_body_is_reported(http_base: str):
-    """空文件视为下载失败，避免给 Flandora 一个空路径。"""
-
-    message = _message(f"{http_base}/empty")
-
-    staged = _stage(message)
-
-    assert staged.files == []
-    assert any("为空" in failure for failure in staged.failures)
-
-
-def test_missing_size_still_downloads(http_base: str):
-    """宿主没给 size 时不能预检，下载后按实际字节判断。"""
-
-    message = _message(f"{http_base}/report.pdf", size=None)
-
-    staged = _stage(message)
-
-    assert len(staged.files) == 1
-    transfer.remove_staged(staged.files)
+    assert len(staged.failures) == 1 and reason in staged.failures[0]
+    assert message["raw_message"] == [text]
 
 
 def test_inline_and_local_file_segments_are_left_alone():

@@ -15,8 +15,8 @@ _STATUS_OK = "ok"
 def is_action_response_ok(response: Dict[str, Any]) -> bool:
     """判断动作响应是否表示成功。
 
-    Flandora 在至少执行了部分段时返回 ``status=ok`` 且 ``retcode=0``；
-    一段都没发出去时返回 ``status=failed``。
+    发送动作只要有一段获本机确认就返回 ``status=ok`` 且 ``retcode=0``；
+    其余段的失败、未确认和跳过原因在 ``data.failed_details`` 中。
     """
 
     if not isinstance(response, dict):

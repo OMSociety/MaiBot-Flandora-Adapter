@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List
+from unittest.mock import AsyncMock, call
 
+import pytest
 from conftest import load
 
+pytest.importorskip("maibot_sdk")
 config_mod = load("config")
 router_mod = load("runtime.router")
 transport_mod = load("transport")
@@ -35,27 +38,6 @@ class _Debug:
         return
 
 
-class _Query:
-    """顶替查询服务：要么给昵称，要么抛给定的异常。"""
-
-    def __init__(self, *, nickname: str = "", error: Optional[Exception] = None) -> None:
-        self.nickname = nickname
-        self.error = error
-        self.calls: List[Tuple[Any, ...]] = []
-
-    async def get_group_member_info(self, group_id: Any, user_id: Any) -> Dict[str, Any]:
-        self.calls.append(("group", group_id, user_id))
-        if self.error is not None:
-            raise self.error
-        return {"user_id": user_id, "nickname": self.nickname}
-
-    async def get_stranger_info(self, user_id: Any) -> Dict[str, Any]:
-        self.calls.append(("friend", user_id))
-        if self.error is not None:
-            raise self.error
-        return {"user_id": user_id, "nickname": self.nickname}
-
-
 def _router(query: Any, logger: Any) -> Any:
     return router_mod.FlandoraEventRouter(
         gateway=_Gateway(),
@@ -68,8 +50,19 @@ def _router(query: Any, logger: Any) -> Any:
     )
 
 
-def _recall_payload() -> Dict[str, Any]:
-    return {
+@pytest.mark.parametrize(
+    ("lookup", "expected"), [("nickname", "张三"), ("not-found", "7"), ("disabled", "7")]
+)
+def test_self_recall_looks_up_member_once_or_falls_back_to_id(lookup, expected, logger):
+    query = None if lookup == "disabled" else AsyncMock()
+    if lookup == "nickname":
+        query.get_group_member_info.return_value = {"nickname": "张三"}
+    elif lookup == "not-found":
+        query.get_group_member_info.side_effect = transport_mod.FlandoraActionError(
+            "get_group_member_info", "找不到该成员", 1406
+        )
+    router = _router(query, logger)
+    payload = {
         "time": 1730000010,
         "self_id": "1001",
         "post_type": "notice",
@@ -80,31 +73,18 @@ def _recall_payload() -> Dict[str, Any]:
         "message_id": 0,
         "message_id_known": False,
     }
+    asyncio.run(router.handle_notice(payload))
 
-
-def test_recall_uses_nickname_when_lookup_succeeds(logger):
-    query = _Query(nickname="张三")
-    router = _router(query, logger)
-
-    asyncio.run(router.handle_notice(_recall_payload()))
-
-    assert router._gateway.pushed[0]["processed_plain_text"] == "[事件-群撤回] 张三 撤回了一条消息"
-    assert query.calls == [("group", "88", "7")]
-
-
-def test_recall_falls_back_to_id_when_lookup_fails(logger):
-    query = _Query(
-        error=transport_mod.FlandoraActionError("get_group_member_info", "找不到该成员", 1406)
-    )
-    router = _router(query, logger)
-
-    asyncio.run(router.handle_notice(_recall_payload()))
-
-    assert router._gateway.pushed[0]["processed_plain_text"] == "[事件-群撤回] 7 撤回了一条消息"
+    (message,) = router._gateway.pushed
+    assert message["processed_plain_text"] == f"[事件-群撤回] {expected} 撤回了一条消息"
+    if query is not None:
+        query.get_group_member_info.assert_awaited_once_with("88", "7")
+        query.get_stranger_info.assert_not_awaited()
 
 
 def test_poke_resolves_both_sides(logger):
-    query = _Query(nickname="张三")
+    query = AsyncMock()
+    query.get_stranger_info.side_effect = [{"nickname": "张三"}, {"nickname": "李四"}]
     router = _router(query, logger)
 
     asyncio.run(
@@ -122,20 +102,7 @@ def test_poke_resolves_both_sides(logger):
         )
     )
 
-    assert router._gateway.pushed[0]["processed_plain_text"] == "张三 拍了拍 张三的小肚子"
-    assert query.calls == [("friend", "7"), ("friend", "8")]
-
-
-def test_router_without_query_service_keeps_numeric_ids(logger):
-    router = router_mod.FlandoraEventRouter(
-        gateway=_Gateway(),
-        gateway_name="flandora_gateway",
-        platform="wechat",
-        logger=logger,
-        debug_logger=_Debug(),
-        settings=config_mod.FlandoraPluginSettings(),
-    )
-
-    asyncio.run(router.handle_notice(_recall_payload()))
-
-    assert router._gateway.pushed[0]["processed_plain_text"] == "[事件-群撤回] 7 撤回了一条消息"
+    (message,) = router._gateway.pushed
+    assert message["processed_plain_text"] == "张三 拍了拍 李四的小肚子"
+    assert query.get_stranger_info.await_args_list == [call("7"), call("8")]
+    query.get_group_member_info.assert_not_awaited()
