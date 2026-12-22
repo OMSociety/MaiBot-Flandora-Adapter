@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/OMSociety/MaiBot-Flandora-Adapter/releases"><img src="https://img.shields.io/github/v/tag/OMSociety/MaiBot-Flandora-Adapter?label=version&color=07C160" alt="Version"></a>
   <a href="https://github.com/Mai-with-u/MaiBot"><img src="https://img.shields.io/badge/MaiBot-1.4.11%20~%201.4.99-4B8BBE" alt="MaiBot"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/OMSociety/MaiBot-Flandora-Adapter?color=07C160" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT--NA-07C160" alt="License: MIT-NA"></a>
   <a href="https://github.com/OMSociety/MaiBot-Flandora-Adapter/stargazers"><img src="https://img.shields.io/github/stars/OMSociety/MaiBot-Flandora-Adapter?color=07C160" alt="Stars"></a>
   <a href="https://github.com/OMSociety/MaiBot-Flandora-Adapter/issues"><img src="https://img.shields.io/github/issues/OMSociety/MaiBot-Flandora-Adapter?color=07C160" alt="Issues"></a>
 </p>
@@ -84,4 +84,4 @@
 
 ## 许可证与致谢
 
-本项目由 [OMSociety](https://github.com/OMSociety) 维护，采用 [AGPL-3.0-or-later](LICENSE) 许可。第三方内容按各自许可使用。详见[来源与致谢](NOTICE.md)。
+本项目由 [OMSociety](https://github.com/OMSociety) 维护，采用 [MIT-NA](LICENSE) 许可。第三方内容按各自许可使用。详见[来源与致谢](NOTICE.md)。
