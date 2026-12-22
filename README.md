@@ -18,7 +18,7 @@
   <a href="#快速开始">快速开始</a> ·
   <a href="#flandora-侧配置">Flandora 侧配置</a> ·
   <a href="#文档">文档</a> ·
-  <a href="#鸣谢与致谢">鸣谢与致谢</a>
+  <a href="#许可证与致谢">许可证与致谢</a>
 </p>
 
 本插件是 MaiBot 的消息网关适配器：以正向 WebSocket 客户端身份连上 Flandora 的 OneBot v11 服务端，把微信事件翻译成麦麦的会话消息，再把麦麦的回复翻译成 OneBot 动作请求发回微信。
@@ -31,7 +31,7 @@
 | 插件 SDK | 2.24.0 – 2.24.99 |
 | Python | 3.12 及以上（随麦麦运行环境，无需另装） |
 | 依赖 | `websockets >= 12.0`（宿主按 `_manifest.json` 自动安装） |
-| Flandora | 1.3.0 及以上，`ob_message_format` 保持默认的 `array` |
+| [Flandora](https://github.com/OMSociety/Flandora) | 1.3.0 及以上，`ob_message_format` 保持默认的 `array` |
 
 1. 把仓库目录（或发布包）放到麦麦的插件目录下，目录名用 `flandora-adapter`。
 
@@ -82,8 +82,6 @@
 | 许可与使用边界 | [docs/boundaries.md](docs/boundaries.md) |
 | 工程约定与验收口径 | [AGENTS.md](AGENTS.md) |
 
-## 鸣谢与致谢
+## 许可证与致谢
 
-- [Flandora](https://github.com/OMSociety/Flandora)：面向微信 PC 客户端的 Windows 桥接程序，把微信个人号接成 OneBot v11 服务端
-- [MaiBot-SnowLuma-Adapter](https://github.com/Mai-with-u/MaiBot-SnowLuma-Adapter)：麦麦 QQ 个人号适配器，插件骨架、配置写法与消息段编解码多有参考
-- [OneBot v11](https://github.com/botuniverse/onebot-11)：事件与动作遵循的协议规范
+本项目由 [OMSociety](https://github.com/OMSociety) 维护，采用 [AGPL-3.0-or-later](LICENSE) 许可。第三方内容按各自许可使用。详见[来源与致谢](NOTICE.md)。
