@@ -25,6 +25,9 @@ from ..constants import (
 from ..services import prefetch_inbound, release_media
 from ..transport import FlandoraActionError
 
+# 入站事件串行消费，不能让一条未确认的消息无限阻塞后续事件。
+_INBOUND_RETRY_DELAYS = (0.5, 1.0, 2.0)
+
 
 class FlandoraEventRouter:
     """把 Flandora 推送的事件转成宿主可接受的 message_dict。"""
@@ -255,19 +258,27 @@ class FlandoraEventRouter:
         payload["account_id"] = str(payload.get("account_id") or "").strip()
         payload["scope"] = self.scope
 
-        try:
-            accepted = await self._gateway.route_message(
-                gateway_name=self._gateway_name,
-                message=payload,
-                external_message_id=external_message_id,
-                dedupe_key=dedupe_key,
-            )
-        except Exception as exc:
-            self._logger.warning(f"上抛消息失败：{exc}")
-            return False
+        delays = iter(_INBOUND_RETRY_DELAYS)
+        while True:
+            try:
+                accepted = await self._gateway.route_message(
+                    gateway_name=self._gateway_name,
+                    message=payload,
+                    external_message_id=external_message_id,
+                    dedupe_key=dedupe_key,
+                )
+                break
+            except Exception as exc:
+                delay = next(delays, None)
+                if not dedupe_key or not getattr(exc, "retryable_inbound", False) or delay is None:
+                    self._logger.warning(f"上抛消息失败：{exc}")
+                    return False
+                # RPC 超时不代表宿主已取消处理；沿用原键才能与在途投递共用确认。
+                self._logger.debug(f"宿主尚未确认入站事件，{delay} 秒后重投：{exc}")
+                await asyncio.sleep(delay)
 
         if not accepted:
             self._logger.debug(
-                f"宿主未接受该事件：{external_message_id or dedupe_key or '无消息 ID'}"
+                f"宿主已确认重复或拦截该事件：{external_message_id or dedupe_key or '无消息 ID'}"
             )
         return bool(accepted)

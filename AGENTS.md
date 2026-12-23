@@ -9,8 +9,7 @@ MaiBot 的消息网关插件：以正向 WebSocket 客户端身份连 Flandora�
 
 ## 版本与兼容
 
-- 支持 MaiBot 1.4.11–1.4.99 和 `maibot-plugin-sdk` 2.24.0–2.24.99，以 `_manifest.json`
-  的 `host_application` / `sdk` 为准；不写旧版兼容分支。
+- MaiBot 和 `maibot-plugin-sdk` 的支持范围以 `_manifest.json` 的 `host_application` / `sdk` 为准；不写旧版兼容分支。
 - Flandora 最低支持 1.3.0。连接时复用 `get_status`，版本过低或无法核实只告警，不阻断收发。
 - 用到更新 SDK 的特性时同步抬 `sdk.min_version`，不要只改代码不改 manifest。
 
@@ -57,13 +56,14 @@ plugin.py                                → 以上全部
 - 日志一律走 `self.ctx.logger`。`MaiBotPlugin` 没有 `logger` 属性。
 - `_manifest.json` 的 `capabilities` 保持空数组。网关走的是
   `ctx.gateway.route_message` / `update_state`，经 `call_host_method` 直通宿主 RPC，
-  不经过能力闸；声明 `host.route_message` 只会换来一条 `capability-unused`。
+  不经过能力闸；不要把 `host.route_message` 写进能力清单。
   新增能力调用时，同步在 manifest 里声明并在 `tests/` 里覆盖到。
 - `@MessageGateway` 的 `route_type` 只接受 `send`、`receive`、`duplex`。
 - 出站 handler 返回 `{"success": bool, "external_message_id": str | None, "error": str, "metadata": {...}}`；
   至少一段获确认才回填 `data.message_id`，部分成功保留 `metadata.partial` 和逐段原因。
   `retcode=1500` 不能判定消息一定没发出；结果不明不回填、不自动重发。
 - 入站 `message_dict` 的必需字段是 `message_id`、`platform`、`message_info`、`raw_message`。
+- 入站重投只适用于有去重键且 `retryable_inbound` 为真的异常。保持原键与消息内容，限制重试次数，避免阻塞串行接收队列。正常返回 `False` 时不重试。
 - 宿主 1.3.16+ 下发的 `file` 段带 http 签名地址，Flandora 只收本地路径。落盘统一在
   `plugin.py` 的 handler 里由 `services/file_transfer.py` 完成，再走同步的
   `build_outbound_request`；不要把 `codecs/` 改成异步，也不要让段编码层自己下载。

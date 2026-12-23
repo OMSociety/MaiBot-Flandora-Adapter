@@ -131,6 +131,44 @@ def test_disconnected_gateway_rejects_send(plugin, message):
     assert not result["success"] and "尚未连接" in result["error"]
 
 
+class InboundBusy(Exception):
+    retryable_inbound = True
+
+
+@pytest.mark.parametrize(
+    "results, attempts",
+    [
+        ([InboundBusy(), True], 2),
+        ([InboundBusy(), False], 2),
+        ([False], 1),
+        ([ValueError()], 1),
+        ([InboundBusy()] * 4, 4),
+    ],
+)
+def test_inbound_retries_only_unconfirmed_events(monkeypatch, results, attempts):
+    pause = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", pause)
+    gateway = AsyncMock()
+    gateway.route_message.side_effect = results
+    runtime = plugin_mod.build_runtime(
+        settings=plugin_mod.FlandoraPluginSettings(), gateway=gateway, logger=Mock()
+    )
+    event = {
+        "post_type": "message",
+        "message_type": "private",
+        "self_id": 1001,
+        "user_id": 7,
+        "message_id": 555,
+        "message": [{"type": "text", "data": {"text": "你好"}}],
+    }
+    asyncio.run(runtime.router.handle_event(event))
+    calls = gateway.route_message.await_args_list
+    assert len(calls) == attempts
+    assert calls[0].kwargs["dedupe_key"] == "msg:555"
+    assert calls == [calls[0]] * attempts
+    assert [entry.args[0] for entry in pause.await_args_list] == [0.5, 1, 2][: attempts - 1]
+
+
 @pytest.mark.parametrize("failures", [[], ["图片未获确认", "reply"]])
 def test_confirmed_send_echoes_real_id_even_on_partial_success(plugin, message, failures):
     asyncio.run(plugin.on_load())

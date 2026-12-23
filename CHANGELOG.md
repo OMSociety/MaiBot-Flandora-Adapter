@@ -10,6 +10,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-24
+
+### 变更
+
+- 支持范围调整为 MaiBot 1.5.0–1.5.99 和插件 SDK 2.24.0–2.24.99。Flandora 最低版本仍为 1.3.0。
+
+### 修复
+
+- 微信消息投递到麦麦时，若宿主明确允许重试且消息有去重键，适配器会沿用原键最多重试 3 次，减少临时故障造成的消息丢失。发往微信的消息不会自动重发。
+
+### Changed
+
+- Updated the supported versions to MaiBot 1.5.0–1.5.99 and plugin SDK 2.24.0–2.24.99. The minimum Flandora version remains 1.3.0.
+
+### Fixed
+
+- To reduce message loss during temporary failures, the adapter retries delivery from WeChat to MaiBot up to 3 times with the original deduplication key, only if the key is present and the host explicitly allows retries. Messages sent to WeChat are not retried automatically.
+
 ## [1.3.0] - 2026-12-15
 
 ### 变更
